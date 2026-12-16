@@ -2191,7 +2191,7 @@ function caldCard(x, now) {
   const badge = vecchio ? 'non risponde' : !c.ok ? w.muta : c.gu ? 'guasto' : bm && bm.fs === 8 ? 'blocco' : pc && pc.sb ? 'sbrinamento'
     : bm && bm.fs !== 3 && bm.fs !== 0 && bm.fs !== 7 ? BM_FASI[bm.fs] + (c.fi ? pot : '')
     : c.fi ? (c.aa ? 'acqua calda' : (bm ? 'in lavoro' : freddo ? 'raffresca' : w.fi) + pot)
-    : c.ch ? `scalda, ${w.attesa}` : scheda && !c.to ? 'termostato spento' : 'in attesa';
+    : c.ch && pc && pc.hz < 0 ? 'accesa' : c.ch ? `scalda, ${w.attesa}` : scheda && !c.to ? 'termostato spento' : 'in attesa';
   const righe = [c.st !== null ? `stanza ${fmt(c.st / 10, 1)}°` : 'nessuna sonda'];
   const sotto = [c.es !== null ? `fuori ${fmt(c.es / 10, 1)}°` : null, c.ma !== null ? `mandata ${fmt(c.ma / 10, 0)}°` : null].filter(Boolean).join(' · ');
   if (sotto) righe.push(sotto);
@@ -2222,22 +2222,25 @@ function caldCard(x, now) {
       }, 'cl-picc cl-power');
       b.style.setProperty('--cl', '#EF9F27'); if (!c.to) b.classList.add('off'); return b;
     })()));
+  // Biomassa e pompa di calore (ti 1-2) senza termostato della scheda: niente quadrante senza temperatura voluta (tg 0),
+  // niente programma senza fasce (fz "" e fa -2), niente − ⏻ + e note del bridge se la scheda non accetta comandi.
+  const nuovo = c.ti > 0, senzaProg = nuovo && c.fz === '' && c.fa === -2, senzaTasti = nuovo && !x.cmd;
   const box = climCarta(x.id, 'box cl-box cd-box fold' + (c.ch ? '' : ' cl-spento'), true,
     [el('h2', null, x.name), el('span', { class: 'cl-badge' }, badge)], ...[
-    dial,
-    el('div', { class: 'cl-tasti' }, tondo('−', 'Meno', () => pm(-1)),
+    nuovo && !c.tg ? null : dial,
+    senzaTasti ? null : el('div', { class: 'cl-tasti' }, tondo('−', 'Meno', () => pm(-1)),
       tondo('⏻', c.ch ? 'Spegni i termosifoni' : 'Accendi i termosifoni', () => caldComando(x, 1, c.ch ? 0 : 1), 'cl-power'), tondo('+', 'Più', () => pm(1))),
     pillole,
-    scheda ? null : el('p', { class: 'muted cl-nota' }, 'Comanda il bridge: decide il suo termostato (qui sotto). Programma e − + della scheda valgono quando comanda la scheda o se il bridge non risponde.'),
+    scheda || senzaTasti ? null : el('p', { class: 'muted cl-nota' }, 'Comanda il bridge: decide il suo termostato (qui sotto). Programma e − + della scheda valgono quando comanda la scheda o se il bridge non risponde.'),
     c.rp ? el('p', { class: 'muted cl-nota' }, 'Il bridge non risponde da 15 minuti: decide la scheda.') : null,
     bm ? bmFase(x, bm) : null,
     pc ? pcModo(x, pc) : null,
-    caldBarre(fasce, '#EF9F27'),
-    prog,
+    senzaProg ? null : caldBarre(fasce, '#EF9F27'),
+    senzaProg ? null : prog,
     scheda ? termo : null,
     caldStoricoBox(x),
     el('p', { class: 'muted cl-nota' }, vecchio ? `Ultimo invio ${Math.round((now - x.t) / 60)} min fa.` : (x.pending || x.pendingFasce != null ? `Comando in arrivo alla ${w.nome}…` : `Aggiornato ${now - x.t} s fa.`),
-      x.cmd ? '' : ' Comandi dal sito spenti: attivali nella pagina della scheda, in Invio al sito Consumi.')].filter(Boolean));
+      x.cmd || senzaTasti ? '' : ' Comandi dal sito spenti: attivali nella pagina della scheda, in Invio al sito Consumi.')].filter(Boolean));
   box.style.setProperty('--cl', colore);
   return box;
 }
@@ -2255,7 +2258,7 @@ function bmPillole(b) {
 }
 // Riga della fase con le fasi del ciclo e il pulsante della pulizia del braciere (comando cld 8).
 function bmFase(x, b) {
-  const ciclo = [1, 2, 3, 5, 6].map(f => el('span', { class: 'bm-f' + (f === b.fs ? ' on' : '') }, BM_FASI[f]));
+  const ciclo = [1, 2, 3, 4, 5, 6].map(f => el('span', { class: 'bm-f' + (f === b.fs ? ' on' : '') }, BM_FASI[f]));
   return el('div', { class: 'cl-deum' },
     el('span', null, el('b', null, 'Fase '), el('span', { class: 'muted' }, BM_FASI[b.fs] + (b.hl != null ? ` · ${b.hl} ore di lavoro` : ''))),
     el('span', { class: 'cl-deum-c' }, x.cmd ? el('button', { type: 'button', class: 'ghost', on: { click: () => {
