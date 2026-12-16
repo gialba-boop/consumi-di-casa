@@ -159,6 +159,7 @@ body[data-view=app]{padding:0}
 .side-main,.side nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin:4px 0}
 .side-main::-webkit-scrollbar,.side nav::-webkit-scrollbar{display:none}
 .side .quick,.side nav button{flex:none;display:flex;align-items:center;gap:10px;min-height:44px;border:0;background:transparent;color:var(--muted);border-radius:12px;padding:0 12px;font:600 15px/1 var(--sans);align-self:auto}
+.side .quick[hidden]{display:none}
 .side .quick:hover,.side nav button:hover{color:var(--ink);background:rgba(255,255,255,.06)}
 .side .quick.on,.side nav button.on{background:rgba(255,255,255,.14);color:#ffb35c}
 .side .ico{width:20px;height:20px}
