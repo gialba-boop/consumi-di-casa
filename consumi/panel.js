@@ -2241,13 +2241,14 @@ function caldCard(x, now) {
   box.style.setProperty('--cl', colore);
   return box;
 }
-// Biomassa: puffer, fumi, pellet, ventilatore e pulizia; avvisi per blocco, pellet sotto il 15% e pulizia scaduta.
+// Biomassa: puffer, fumi, combustibile (% o solo pieno/basso), ventilatore e pulizia; avvisi per blocco, combustibile basso e pulizia scaduta.
 function bmPillole(b) {
   const gr = v => `${fmt(v / 10, 0)}°`;
   return [
     b.pa !== null ? el('span', null, `Puffer ${gr(b.pa)}${b.pb !== null ? ' / ' + gr(b.pb) : ''}`) : null,
     b.fu !== null ? el('span', null, `Fumi ${gr(b.fu)}`) : null,
-    b.pl >= 0 ? el('span', { class: b.pl < 15 ? 'pi-warn' : '' }, `Pellet ${b.pl}%`) : null,
+    b.pl >= 0 ? el('span', { class: b.pl < 15 ? 'pi-warn' : '' }, `Combustibile ${b.pl}%`)
+      : b.lb != null ? el('span', { class: b.lb ? 'pi-warn' : '' }, b.lb ? 'Combustibile basso' : 'Combustibile pieno') : null,
     b.vf >= 0 ? el('span', null, `Ventilatore ${b.vf}%`) : null,
     b.pu >= 0 ? el('span', { class: b.pu === 0 ? 'pi-warn' : '' }, b.pu === 0 ? 'Pulizia da fare' : `Pulizia fra ${b.pu} h`) : null,
     b.fs === 8 ? el('span', { class: 'pi-warn' }, 'Caldaia in blocco') : null];

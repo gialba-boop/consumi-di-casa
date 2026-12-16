@@ -740,12 +740,12 @@ function casa_cald_state($cd) {
 // Fuori regola = oggetto ignorato (la scheda della caldaia resta). I facoltativi mancanti o fuori limite = null.
 // bm: fs fase (0 spenta, 1 accensione, 2 stabilizzazione, 3 lavoro, 4 modulazione, 5 spegnimento, 6 pulizia, 7 attesa, 8 blocco),
 //     fu fumi, pl pellet % (-1 non noto), pa/pb puffer alto/basso, vf ventilatore fumi % (-1), pu ore alla pulizia (-1);
-//     facoltativi hl ore di lavoro, na accensioni.
+//     facoltativi hl ore di lavoro, na accensioni, lb livello del combustibile basso (0-1, per chi ha solo un sensore pieno/basso).
 // pc: md modo (0 spenta, 1 riscaldamento, 2 raffrescamento, 3 solo acqua calda, 4 automatico), sb sbrinamento,
 //     ae aria esterna, cp COP in decimi (-1), wt potenza termica W (-1), hz compressore Hz (-1), rs resistenza integrativa.
 const CASA_CALD_BM = ['fs' => [0, 8], 'fu' => [-999, 5000], 'pl' => [-1, 100], 'pa' => [-999, 1200], 'pb' => [-999, 1200],
     'vf' => [-1, 100], 'pu' => [-1, 9999]];
-const CASA_CALD_BM_EXTRA = ['hl' => [0, 999999], 'na' => [0, 999999]];
+const CASA_CALD_BM_EXTRA = ['hl' => [0, 999999], 'na' => [0, 999999], 'lb' => [0, 1]];
 const CASA_CALD_PC = ['md' => [0, 4], 'sb' => [0, 1], 'ae' => [-999, 600], 'cp' => [-1, 150], 'wt' => [-1, 50000], 'hz' => [-1, 200], 'rs' => [0, 1]];
 const CASA_CALD_X_MISSING = ['fu', 'pa', 'pb', 'ae'];
 function casa_cald_extra(array $m, $ti) {

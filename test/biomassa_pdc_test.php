@@ -77,6 +77,15 @@ $neg = $bm;
 $neg['fu'] = -999;
 send('biomassa-a1b2c3', ['cd' => cd(1), 'bm' => $neg]);
 ok(json_decode(row('biomassa-a1b2c3')['cald_x'], true)['bm']['fu'] === null, 'biomassa: -999 = non letta (null)');
+$lb = $bm;
+$lb['pl'] = -1;
+$lb['lb'] = 1;
+send('biomassa-a1b2c3', ['cd' => cd(1), 'bm' => $lb]);
+ok(json_decode(row('biomassa-a1b2c3')['cald_x'], true)['bm']['lb'] === 1, 'biomassa: livello basso (lb) salvato');
+$lb['lb'] = 2;
+send('biomassa-a1b2c3', ['cd' => cd(1), 'bm' => $lb]);
+$x = json_decode(row('biomassa-a1b2c3')['cald_x'], true);
+ok($x['bm']['lb'] === null && $x['bm']['fs'] === 3, 'biomassa: lb fuori limite = null, bm resta');
 
 // 3. bm mandato col tipo sbagliato: ignorato.
 send('biomassa-a1b2c3', ['cd' => cd(2), 'bm' => $bm]);
