@@ -18,10 +18,16 @@ Si installa su un normale spazio web con una pagina di installazione: niente da 
 1. **Crea il database.** Nel pannello del tuo hosting crea un database MySQL. Segnati quattro cose:
    server (spesso `localhost`), nome del database, utente e password.
 2. **Scompatta lo zip** sul computer: dentro c'è la cartella `consumi`.
-3. **Copia la cartella `consumi`** nello spazio web, di solito nella cartella principale del sito
-   (con FileZilla o con il file manager dell'hosting).
-4. **Apri la pagina di installazione** nel browser:
-   `https://tuo-dominio/consumi/installa/`
+3. **Scegli dove mettere il sito** e copia i file (con FileZilla o con il file manager dell'hosting):
+
+   | Vuoi il sito su… | Copia nello spazio web | Pagina di installazione |
+   |---|---|---|
+   | `https://tuo-dominio/` (cartella principale) | il **contenuto** della cartella `consumi` | `https://tuo-dominio/installa/` |
+   | `https://tuo-dominio/consumi/` | la **cartella** `consumi` | `https://tuo-dominio/consumi/installa/` |
+
+   Va bene anche un'altra cartella o un altro nome (es. `/casa/`): l'installazione riconosce da sola dove si trova.
+   Nella cartella principale, se c'è già un `index.html` dell'hosting, toglilo: altrimenti si apre quello al posto del sito.
+4. **Apri la pagina di installazione** nel browser (vedi tabella).
    In alto vedi tre controlli: devono avere tutti ✓. Se uno ha ✗, sistemalo nel pannello dell'hosting e ricarica la pagina.
 5. **Compila e premi «Installa»:**
    - *Database*: server, nome, utente e password del punto 1 (se l'hosting dà il server con la porta, scrivi `server:porta`);
@@ -36,9 +42,9 @@ Fai l'installazione subito dopo aver copiato i file: finché non è fatta, la pa
 | Cosa vedi | Cosa fare |
 |---|---|
 | «Non riesco a collegarmi al database» | Ricontrolla server, nome, utente e password nel pannello dell'hosting. |
-| «Non riesco a cancellare la cartella installa» | Cancella a mano la cartella `consumi/installa` dallo spazio web. Finché c'è, il sito resta chiuso. |
+| «Non riesco a cancellare la cartella installa» | Cancella a mano la cartella `installa` del sito dallo spazio web. Finché c'è, il sito resta chiuso. |
 | Il sito dice «Cancella la cartella installa…» | Come sopra. |
-| Aprendo `/consumi/` torni sempre all'installazione | L'installazione non è finita: riaprila e completala. |
+| Aprendo il sito torni sempre all'installazione | L'installazione non è finita: riaprila e completala. |
 
 ## Trasloco da un altro sito Consumi
 
@@ -47,7 +53,7 @@ l'installazione li tiene: non crea un account nuovo e si entra con l'account di 
 
 ## Dopo l'installazione
 
-Le fonti si collegano dopo, mettendo il nuovo indirizzo `https://tuo-dominio/consumi/`:
+Le fonti si collegano dopo, mettendo il nuovo indirizzo del sito (es. `https://tuo-dominio/` o `https://tuo-dominio/consumi/`):
 
 - **bridge Raspberry Pi, Shelly e dispositivi Casa**: dalle loro pagine, dove si imposta il sito Consumi;
 - **Shelly Cloud**: nel sito, voce «Shelly Cloud»;
@@ -56,7 +62,7 @@ Le fonti si collegano dopo, mettendo il nuovo indirizzo `https://tuo-dominio/con
 ## Cosa crea l'installazione
 
 - le tabelle `casa_*` nel database;
-- il file `consumi/config.php` con i dati del database (dal web non si legge);
-- la cartella `consumi/backup-dati`, chiusa al pubblico, per i backup del bridge.
+- il file `config.php` (nella cartella del sito) con i dati del database (dal web non si legge);
+- la cartella `backup-dati`, chiusa al pubblico, per i backup del bridge.
 
-Per reinstallare da capo: cancella `consumi/config.php` e le tabelle `casa_*`, poi ricopia la cartella `installa`.
+Per reinstallare da capo: cancella `config.php` e le tabelle `casa_*`, poi ricopia la cartella `installa`.
