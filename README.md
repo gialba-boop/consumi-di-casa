@@ -26,24 +26,26 @@ Si installa su un normale spazio web con una pagina di installazione: niente da 
    | `https://tuo-dominio/consumi/` | la **cartella** `consumi` | `https://tuo-dominio/consumi/installa/` |
 
    Va bene anche un'altra cartella o un altro nome (es. `/casa/`): l'installazione riconosce da sola dove si trova.
-   Nella cartella principale, se c'è già un `index.html` dell'hosting, toglilo: altrimenti si apre quello al posto del sito.
+   Nella cartella principale, se c'è già un `index.html` dell'hosting (es. «Sito in costruzione»), l'installazione lo rinomina
+   in `index.html.vecchio`, così si apre il sito al suo posto.
 4. **Apri la pagina di installazione** nel browser (vedi tabella).
    In alto vedi tre controlli: devono avere tutti ✓. Se uno ha ✗, sistemalo nel pannello dell'hosting e ricarica la pagina.
 5. **Compila e premi «Installa»:**
    - *Database*: server, nome, utente e password del punto 1 (se l'hosting dà il server con la porta, scrivi `server:porta`);
    - *Account amministratore*: il nome utente e la password (almeno 10 caratteri) con cui entrerai nel sito.
-6. **Fatto.** La pagina dice «Installazione completata» e la cartella `installa` si cancella da sola.
-   Premi «Apri il sito» ed entra con l'account appena creato.
+6. **Entra nel sito.** La pagina dice «Installazione completata»: premi «Entra nel sito» ed entra con l'account appena creato.
+   Al primo accesso riuscito (cioè quando è sicuro che tutto funziona) la cartella `installa` si cancella da sola.
 
 Fai l'installazione subito dopo aver copiato i file: finché non è fatta, la pagina di installazione è aperta a chiunque.
+Dopo l'installazione invece non si può più rifare da lì, neanche se la cartella è ancora presente.
 
 ### Se qualcosa non va
 
 | Cosa vedi | Cosa fare |
 |---|---|
 | «Non riesco a collegarmi al database» | Ricontrolla server, nome, utente e password nel pannello dell'hosting. |
-| «Non riesco a cancellare la cartella installa» | Cancella a mano la cartella `installa` del sito dallo spazio web. Finché c'è, il sito resta chiuso. |
-| Il sito dice «Cancella la cartella installa…» | Come sopra. |
+| Dopo l'accesso: «Non riesco a cancellare la cartella installa» | Cancella a mano la cartella `installa` del sito dallo spazio web e ricarica: finché c'è, il pannello resta chiuso (i dispositivi intanto continuano a inviare). |
+| Aprendo il dominio vedi un'altra pagina (es. «Sito in costruzione») | C'è un file `index.html` o `index.htm` nella cartella del sito: cancellalo o rinominalo. |
 | Aprendo il sito torni sempre all'installazione | L'installazione non è finita: riaprila e completala. |
 
 ## Trasloco da un altro sito Consumi

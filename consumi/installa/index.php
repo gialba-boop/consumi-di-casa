@@ -1,5 +1,6 @@
 <?php
-// Installazione del sito Consumi su un hosting nuovo: database, primo account, config.php. Alla fine si cancella da sola.
+// Installazione del sito Consumi su un hosting nuovo: database, primo account, config.php. La cartella la cancella
+// il sito al primo accesso riuscito (casa_remove_installa), quando è certo che tutto funziona.
 // Sta in <sito>/installa/ solo nel pacchetto installabile, mai nel pacchetto per Altervista.
 define('CASA_INSTALLA', 1);
 $site = dirname(__DIR__);
@@ -11,18 +12,6 @@ function esc($text) {
     return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
 }
 
-// Cancella questa cartella: true se non c'è più.
-function remove_installer($dir) {
-    foreach (scandir($dir) ?: [] as $f) {
-        if ($f !== '.' && $f !== '..') {
-            is_dir("$dir/$f") ? remove_installer("$dir/$f") : @unlink("$dir/$f");
-        }
-    }
-    @rmdir($dir);
-    clearstatcache();
-    return !is_dir($dir);
-}
-
 $config_file = $site . '/config.php';
 $checks = [
     ['PHP 7.4 o più recente (qui ' . PHP_VERSION . ')', PHP_VERSION_ID >= 70400],
@@ -31,12 +20,11 @@ $checks = [
 ];
 $ready = !in_array(false, array_column($checks, 1), true);
 $error = '';
-$done = null; // dopo l'installazione: true se installa/ è stata cancellata
+$done = is_file($config_file); // installazione già fatta: da qui non si rifà più
 $kept = false; // database con un sito già attivato: dati e account restano
+$renamed = []; // index.html messi da parte
 
-if (is_file($config_file)) {
-    $done = remove_installer(__DIR__); // installazione già fatta: riprova solo a cancellarsi
-} elseif ($ready && $_SERVER['REQUEST_METHOD'] === 'POST') {
+if (!$done && $ready && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $host = trim((string) ($_POST['db_host'] ?? ''));
     $name = trim((string) ($_POST['db_name'] ?? ''));
     $user = trim((string) ($_POST['db_user'] ?? ''));
@@ -87,7 +75,15 @@ if (is_file($config_file)) {
             }
             file_put_contents("$site/backup-dati/.htaccess", CASA_BACKUP_HTACCESS);
             file_put_contents("$site/backup-dati/index.html", '');
-            $done = remove_installer(__DIR__);
+            // Un index.html dell'hosting («Sito in costruzione») si aprirebbe al posto del sito: va da parte, recuperabile.
+            foreach (['index.html', 'index.htm'] as $f) {
+                if (is_file("$site/$f")) {
+                    $to = "$f.vecchio" . (file_exists("$site/$f.vecchio") ? '-' . date('YmdHis') : '');
+                    $renamed[] = @rename("$site/$f", "$site/$to") ? "Ho rinominato $f in $to: si apre il sito al suo posto."
+                        : "Rinomina o cancella $f nella cartella del sito: finché c'è, si apre quello al posto del sito.";
+                }
+            }
+            $done = true;
         } catch (Exception $e) {
             @unlink("$config_file.tmp");
             @unlink($config_file); // si può riprovare da capo
@@ -101,11 +97,12 @@ if (is_file($config_file)) {
 <body data-view="form">
 <header><h1>Consumi di casa</h1><p>Installazione</p></header>
 <main>
-<?php if ($done !== null): ?>
+<?php if ($done): ?>
 <div class="box"><h2>Installazione completata</h2>
 <?php if ($kept): ?><p>Il database aveva già i dati del sito: sono rimasti, entra con l'account di prima.</p><?php endif; ?>
-<?php if ($done): ?><p>La cartella installa è stata cancellata.</p><p><a href="../">Apri il sito</a></p>
-<?php else: ?><p class="error" role="alert">Non riesco a cancellare la cartella <b>installa</b>: cancellala a mano dallo spazio web. Il sito resta chiuso finché c'è.</p><?php endif; ?>
+<?php foreach ($renamed as $line): ?><p><?= esc($line) ?></p><?php endforeach; ?>
+<p>Ultimo passo: entra nel sito con il tuo account. Al primo accesso riuscito la cartella installa si cancella da sola.</p>
+<p><a href="../">Entra nel sito</a></p>
 </div>
 <?php else: ?>
 <form class="box" method="post"><h2>Installazione</h2>

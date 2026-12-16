@@ -65,7 +65,9 @@ if ($database_ok && $_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 }
-$logged = (bool) $account;
+// Pacchetto installabile: entrati vuol dire che tutto funziona, la cartella installa si toglie; se resta, niente pannello.
+$installa_left = $account && !casa_remove_installa();
+$logged = $account && !$installa_left;
 ?><!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Consumi di casa</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23245f48%27/%3E%3Cpath d=%27M6 15 16 6l10 9v11H6z%27 fill=%27%23e7f3eb%27/%3E%3Cpath d=%27M17.5 11 12 19h4l-1.5 6 5.5-8h-4z%27 fill=%27%23f5c04a%27/%3E%3C/svg%3E"><link rel="stylesheet" href="panel.css?v=<?= filemtime(__DIR__ . '/panel.css') ?>"><script src="panel.js?v=<?= filemtime(__DIR__ . '/panel.js') ?>" defer></script></head>
@@ -93,6 +95,8 @@ $logged = (bool) $account;
 <label>Nome utente <input name="user" required maxlength="64" autocomplete="username"></label>
 <label>Password (minimo 10 caratteri) <input name="password" type="password" minlength="10" required autocomplete="new-password"></label>
 <button>Crea account</button><?php if ($error): ?><p class="error" role="alert"><?= esc($error) ?></p><?php endif; ?></form>
+<?php elseif ($installa_left): ?>
+<div class="box error" role="alert">Non riesco a cancellare la cartella <b>installa</b>: cancellala a mano dallo spazio web, poi ricarica la pagina. Finché c'è, il pannello resta chiuso.</div>
 <?php elseif (!$logged): ?>
 <form class="box" method="post"><h2>Accedi</h2>
 <input type="hidden" name="form" value="login"><input type="hidden" name="csrf" value="<?= esc($_SESSION['csrf']) ?>">

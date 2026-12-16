@@ -21,15 +21,26 @@ function casa_config() {
         'password' => '', 'percorso' => '/consumi', 'mittente' => 'noreply@oremic.altervista.org'];
 }
 
-// Finché c'è la cartella installa/ il sito resta chiuso: prima va fatta l'installazione, dopo va tolta.
-if (!defined('CASA_INSTALLA') && is_dir(__DIR__ . '/installa')) {
-    if (!is_file(__DIR__ . '/config.php')) {
-        header('Location: installa/');
-        exit;
+// Pacchetto installabile: finché manca config.php il sito manda all'installazione.
+if (!defined('CASA_INSTALLA') && is_dir(__DIR__ . '/installa') && !is_file(__DIR__ . '/config.php')) {
+    header('Location: installa/');
+    exit;
+}
+
+// Al primo accesso riuscito dopo l'installazione la cartella installa si cancella: true se non c'è (più).
+function casa_remove_installa($dir = null) {
+    $dir = $dir === null ? __DIR__ . '/installa' : $dir;
+    if (!is_dir($dir)) {
+        return true;
     }
-    http_response_code(503);
-    header('Content-Type: text/plain; charset=utf-8');
-    exit("Cancella la cartella installa dal sito: finché c'è, il sito resta chiuso.\n");
+    foreach (scandir($dir) ?: [] as $f) {
+        if ($f !== '.' && $f !== '..') {
+            is_dir("$dir/$f") ? casa_remove_installa("$dir/$f") : @unlink("$dir/$f");
+        }
+    }
+    @rmdir($dir);
+    clearstatcache();
+    return !is_dir($dir);
 }
 
 function casa_db() {
