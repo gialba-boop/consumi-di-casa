@@ -73,7 +73,7 @@ function casa_create_schema() {
             fw VARCHAR(16) NULL, fw_disp VARCHAR(16) NULL, modello VARCHAR(32) NULL, rssi INT NULL, acceso_s INT NULL,
             agg VARCHAR(16) NULL, agg_t INT NULL, rele INT NULL, uscite VARCHAR(8) NULL, ip VARCHAR(15) NULL, cs INT NULL,
             veloce_t INT NULL, cmd VARCHAR(8) NULL, cmd_t INT NULL, wifi_ch INT NULL, mac VARCHAR(12) NULL, tapp VARCHAR(24) NULL,
-            pi_t INT NULL, sito INT NULL, stanza_sonda INT NULL)',
+            pi_t INT NULL, sito INT NULL, stanza_sonda INT NULL, cald_x TEXT NULL)',
         // Shelly Cloud of a house: the key never leaves the database. One request at a time per house ("prossima").
         'casa_cloud (casa INT NOT NULL PRIMARY KEY, server VARCHAR(64) NOT NULL, chiave VARCHAR(300) NOT NULL, errore VARCHAR(120) NULL,
             ok_t INT NULL, letto_t INT NOT NULL DEFAULT 0, prossima DOUBLE NOT NULL DEFAULT 0, lista TEXT NULL, lista_t INT NULL)',
@@ -106,9 +106,10 @@ function casa_create_schema() {
         // Where an account gets its alerts, and the secret of its periodic check.
         'casa_avvisi (utente INT NOT NULL PRIMARY KEY, email VARCHAR(120) NULL, token CHAR(32) NOT NULL)',
         // Caldaia (scheda OpenTherm): un punto ogni 5 minuti tenuto un anno (decimi di grado; fl bit 0 termosifoni,
-        // 1 fiamma, 2 guasto, 3 acqua calda) e i guasti con inizio, fine (NULL = in corso) e codici OpenTherm ID 5.
+        // 1 fiamma, 2 guasto, 3 acqua calda, 4 sbrinamento della pompa di calore; x1, x2 dati in più: biomassa fumi e puffer alto,
+        // pompa di calore aria esterna e COP) e i guasti con inizio, fine (NULL = in corso) e codici OpenTherm ID 5.
         'casa_cald_storico (device_id VARCHAR(32) NOT NULL, t INT NOT NULL, st INT NULL, tg INT NULL, es INT NULL, sn INT NULL,
-            me INT NULL, ma INT NULL, ri INT NULL, po INT NULL, fl INT NOT NULL DEFAULT 0, PRIMARY KEY (device_id, t))',
+            me INT NULL, ma INT NULL, ri INT NULL, po INT NULL, fl INT NOT NULL DEFAULT 0, x1 INT NULL, x2 INT NULL, PRIMARY KEY (device_id, t))',
         'casa_cald_guasti (device_id VARCHAR(32) NOT NULL, t INT NOT NULL, fine INT NULL, gf INT NOT NULL, gk INT NOT NULL,
             PRIMARY KEY (device_id, t))',
     ];
@@ -148,7 +149,9 @@ function casa_upgrade() {
         ['casa_ore', 'wmin', 'DOUBLE NULL'], ['casa_ore', 'nk', 'INT NOT NULL DEFAULT 0'], ['casa_ore', 'nr', 'INT NOT NULL DEFAULT 0'],
         ['casa_ore', 'na', 'INT NOT NULL DEFAULT 0'], ['casa_canali', 'sb', 'DOUBLE NULL'],
         // Chi sta a un posto del bridge: se il posto passa a un altro dispositivo, la sua stanza non resta.
-        ['casa_matter', 'chi', 'VARCHAR(64) NULL']];
+        ['casa_matter', 'chi', 'VARCHAR(64) NULL'],
+        // Caldaia a biomassa e pompa di calore aria-acqua: dati in più («bm» o «pc», JSON già controllato) e loro storico.
+        ['casa_dispositivi', 'cald_x', 'TEXT NULL'], ['casa_cald_storico', 'x1', 'INT NULL'], ['casa_cald_storico', 'x2', 'INT NULL']];
     foreach ($columns as list($table, $column, $type)) {
         try {
             $db->query("SELECT $column FROM $table WHERE 1 = 0");
@@ -614,9 +617,10 @@ function casa_store_sample(array $device, array $m, $retry = true) {
         }
         if (isset($m['cd'])) {
             $cald = casa_cald_state($m['cd']);
-            casa_query('UPDATE casa_dispositivi SET cald = ? WHERE device_id = ?', [$cald, $device['device_id']]);
+            $extra = $cald === null ? null : casa_cald_extra($m, json_decode($cald, true)['ti']);
+            casa_query('UPDATE casa_dispositivi SET cald = ?, cald_x = ? WHERE device_id = ?', [$cald, $extra, $device['device_id']]);
             if ($cald !== null) {
-                casa_cald_record($device['device_id'], (int) $m['t'], json_decode($cald, true));
+                casa_cald_record($device['device_id'], (int) $m['t'], json_decode($cald, true), $extra === null ? null : json_decode($extra, true));
             }
         }
         foreach ($m['c'] as $number => $c) {
@@ -726,7 +730,43 @@ function casa_cald_state($cd) {
     foreach (CASA_CALD_EXTRA as $k => $r) {
         $out[$k] = isset($cd[$k]) && is_int($cd[$k]) && $cd[$k] >= $r[0] && $cd[$k] <= $r[1] ? $cd[$k] : null;
     }
+    // Tipo (facoltativo): 0 caldaia a gas, 1 biomassa, 2 pompa di calore aria-acqua. Cambia solo le parole della scheda.
+    $out['ti'] = isset($cd['ti']) && is_int($cd['ti']) && $cd['ti'] >= 0 && $cd['ti'] <= 2 ? $cd['ti'] : 0;
     return json_encode($out);
+}
+
+// Dati in più della caldaia a biomassa («bm», con ti 1) e della pompa di calore aria-acqua («pc», con ti 2).
+// Come «cd»: chiavi obbligatorie, interi nei loro limiti, temperature in decimi, -999 = non letta (null).
+// Fuori regola = oggetto ignorato (la scheda della caldaia resta). I facoltativi mancanti o fuori limite = null.
+// bm: fs fase (0 spenta, 1 accensione, 2 stabilizzazione, 3 lavoro, 4 modulazione, 5 spegnimento, 6 pulizia, 7 attesa, 8 blocco),
+//     fu fumi, pl pellet % (-1 non noto), pa/pb puffer alto/basso, vf ventilatore fumi % (-1), pu ore alla pulizia (-1);
+//     facoltativi hl ore di lavoro, na accensioni, lb livello del combustibile basso (0-1, per chi ha solo un sensore pieno/basso).
+// pc: md modo (0 spenta, 1 riscaldamento, 2 raffrescamento, 3 solo acqua calda, 4 automatico), sb sbrinamento,
+//     ae aria esterna, cp COP in decimi (-1), wt potenza termica W (-1), hz compressore Hz (-1), rs resistenza integrativa.
+const CASA_CALD_BM = ['fs' => [0, 8], 'fu' => [-999, 5000], 'pl' => [-1, 100], 'pa' => [-999, 1200], 'pb' => [-999, 1200],
+    'vf' => [-1, 100], 'pu' => [-1, 9999]];
+const CASA_CALD_BM_EXTRA = ['hl' => [0, 999999], 'na' => [0, 999999], 'lb' => [0, 1]];
+const CASA_CALD_PC = ['md' => [0, 4], 'sb' => [0, 1], 'ae' => [-999, 600], 'cp' => [-1, 150], 'wt' => [-1, 50000], 'hz' => [-1, 200], 'rs' => [0, 1]];
+const CASA_CALD_X_MISSING = ['fu', 'pa', 'pb', 'ae'];
+function casa_cald_extra(array $m, $ti) {
+    $key = [1 => 'bm', 2 => 'pc'][$ti] ?? null;
+    if ($key === null || !isset($m[$key]) || !is_array($m[$key])) {
+        return null;
+    }
+    $x = $m[$key];
+    $out = [];
+    foreach ($key === 'bm' ? CASA_CALD_BM : CASA_CALD_PC as $k => $r) {
+        if (!isset($x[$k]) || !is_int($x[$k]) || $x[$k] < $r[0] || $x[$k] > $r[1]) {
+            return null;
+        }
+        $out[$k] = in_array($k, CASA_CALD_X_MISSING, true) && $x[$k] === -999 ? null : $x[$k];
+    }
+    if ($key === 'bm') {
+        foreach (CASA_CALD_BM_EXTRA as $k => $r) {
+            $out[$k] = isset($x[$k]) && is_int($x[$k]) && $x[$k] >= $r[0] && $x[$k] <= $r[1] ? $x[$k] : null;
+        }
+    }
+    return json_encode([$key => $out]);
 }
 const CASA_CALD_EXTRA = ['sn' => [-600, 600], 'me' => [-600, 600], 'gf' => [0, 255], 'gk' => [0, 255]];
 const CASA_CALD_KEEP = 366 * 86400;   // storico e guasti della caldaia tenuti un anno
@@ -734,12 +774,16 @@ const CASA_CALD_KEEP = 366 * 86400;   // storico e guasti della caldaia tenuti u
 const CASA_CALD_SPANS = ['48h' => [172800, 300], '7d' => [604800, 1800], '30d' => [2592000, 7200], '1y' => [31622400, 86400]];
 
 // Un punto ogni 5 minuti dallo stato appena arrivato (la scheda manda ogni minuto) e i guasti: inizio, cambio codici, fine.
-function casa_cald_record($id, $t, array $c) {
+function casa_cald_record($id, $t, array $c, $x = null) {
     $slot = $t - $t % 300;
     if (!casa_query('SELECT 1 FROM casa_cald_storico WHERE device_id = ? AND t = ?', [$id, $slot])->fetch()) {
-        $fl = ($c['ch'] ? 1 : 0) | ($c['ok'] && $c['fi'] ? 2 : 0) | ($c['ok'] && $c['gu'] ? 4 : 0) | ($c['ok'] && $c['aa'] ? 8 : 0);
-        casa_query('INSERT INTO casa_cald_storico (device_id, t, st, tg, es, sn, me, ma, ri, po, fl) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [$id, $slot, $c['st'], $c['tg'], $c['es'], $c['sn'] ?? null, $c['me'] ?? null, $c['ma'], $c['ri'], $c['po'] >= 0 ? $c['po'] : null, $fl]);
+        $fl = ($c['ch'] ? 1 : 0) | ($c['ok'] && $c['fi'] ? 2 : 0) | ($c['ok'] && $c['gu'] ? 4 : 0) | ($c['ok'] && $c['aa'] ? 8 : 0)
+            | (isset($x['pc']) && $c['ok'] && $x['pc']['sb'] ? 16 : 0);
+        // Dati in più: biomassa fumi e puffer alto, pompa di calore aria esterna e COP (-1 = non noto).
+        list($x1, $x2) = isset($x['bm']) ? [$x['bm']['fu'], $x['bm']['pa']]
+            : (isset($x['pc']) ? [$x['pc']['ae'], $x['pc']['cp'] >= 0 ? $x['pc']['cp'] : null] : [null, null]);
+        casa_query('INSERT INTO casa_cald_storico (device_id, t, st, tg, es, sn, me, ma, ri, po, fl, x1, x2) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$id, $slot, $c['st'], $c['tg'], $c['es'], $c['sn'] ?? null, $c['me'] ?? null, $c['ma'], $c['ri'], $c['po'] >= 0 ? $c['po'] : null, $fl, $x1, $x2]);
         if ($slot % 86400 === 0) {   // una volta al giorno: via quello più vecchio di un anno
             casa_query('DELETE FROM casa_cald_storico WHERE device_id = ? AND t < ?', [$id, $slot - CASA_CALD_KEEP]);
             casa_query('DELETE FROM casa_cald_guasti WHERE device_id = ? AND fine < ?', [$id, $slot - CASA_CALD_KEEP]);
@@ -765,11 +809,13 @@ function casa_cald_record($id, $t, array $c) {
 function casa_cald_storico($id, $span, $now) {
     list($len, $step) = CASA_CALD_SPANS[$span];
     $rows = casa_query("SELECT t - t % $step AS b, AVG(st) AS st, AVG(tg) AS tg, AVG(es) AS es, AVG(sn) AS sn, AVG(me) AS me, AVG(ma) AS ma,
-        AVG(CASE WHEN fl & 1 THEN 100 ELSE 0 END) AS ch, AVG(CASE WHEN fl & 2 THEN 100 ELSE 0 END) AS fi
+        AVG(CASE WHEN fl & 1 THEN 100 ELSE 0 END) AS ch, AVG(CASE WHEN fl & 2 THEN 100 ELSE 0 END) AS fi,
+        AVG(x1) AS x1, AVG(x2) AS x2, AVG(CASE WHEN fl & 16 THEN 100 ELSE 0 END) AS sb
         FROM casa_cald_storico WHERE device_id = ? AND t >= ? GROUP BY t - t % $step ORDER BY b", [$id, $now - $len])->fetchAll();
     $n = function ($v) { return $v === null ? null : (int) round((float) $v); };
     $points = array_map(function ($r) use ($n) {
-        return [(int) $r['b'], $n($r['st']), $n($r['tg']), $n($r['es']), $n($r['sn']), $n($r['me']), $n($r['ma']), $n($r['ch']), $n($r['fi'])];
+        return [(int) $r['b'], $n($r['st']), $n($r['tg']), $n($r['es']), $n($r['sn']), $n($r['me']), $n($r['ma']), $n($r['ch']), $n($r['fi']),
+            $n($r['x1']), $n($r['x2']), $n($r['sb'])];
     }, $rows);
     $faults = array_map(function ($r) {
         return [(int) $r['t'], $r['fine'] === null ? null : (int) $r['fine'], (int) $r['gf'], (int) $r['gk']];
@@ -802,8 +848,10 @@ function casa_cald_fasce_ok($f) {
     return true;
 }
 // Comandi della caldaia dal pannello: 1 termosifoni, 2 voluta a mano (decimi, fino al cambio di fascia), 3 torna al programma,
-// 4 termostato acceso/spento, 5 temperatura fuori fascia (decimi).
-const CASA_CALD_CMDS = [1 => [0, 1], 2 => [50, 300], 3 => [1, 1], 4 => [0, 1], 5 => [50, 300]];
+// 4 termostato acceso/spento, 5 temperatura fuori fascia (decimi); solo pompa di calore (ti 2): 6 modo (0-4), 7 acqua calda subito;
+// solo biomassa (ti 1): 8 pulizia del braciere.
+const CASA_CALD_CMDS = [1 => [0, 1], 2 => [50, 300], 3 => [1, 1], 4 => [0, 1], 5 => [50, 300], 6 => [0, 4], 7 => [1, 1], 8 => [1, 1]];
+const CASA_CALD_CMDS_TIPO = [6 => 2, 7 => 2, 8 => 1];
 
 // Outputs the device declares in "r": one 0/1 per relay, or a single 0/1; "" when it has none.
 function casa_outputs(array $m) {
@@ -2211,14 +2259,14 @@ function casa_clima_devices($house) {
 
 // Caldaia: le schede OpenTherm della casa che mandano il loro stato, con comando e fasce in attesa.
 function casa_caldaia_devices($house) {
-    $rows = casa_query('SELECT device_id, nome, last_t, cald, cs, cmd, cmd_t, cald_f, cald_ft FROM casa_dispositivi
+    $rows = casa_query('SELECT device_id, nome, last_t, cald, cald_x, cs, cmd, cmd_t, cald_f, cald_ft FROM casa_dispositivi
         WHERE casa = ? AND attivo = 1 AND cald IS NOT NULL ORDER BY ordine, nome', [(int) $house])->fetchAll();
     return array_map(function ($row) {
         $now = time();
         $pending = !empty($row['cmd']) && (int) $row['cmd_t'] >= $now - CASA_CMD_TTL && $row['cmd'][0] === 'k' ? $row['cmd'] : null;
         $fasce = $row['cald_f'] !== null && (int) $row['cald_ft'] >= $now - CASA_CMD_TTL ? ($row['cald_f'] === '-' ? '' : $row['cald_f']) : null;
         return ['id' => $row['device_id'], 'name' => $row['nome'], 't' => (int) $row['last_t'], 'cd' => json_decode($row['cald'], true),
-            'cmd' => (bool) $row['cs'], 'pending' => $pending, 'pendingFasce' => $fasce];
+            'cx' => $row['cald_x'] === null ? null : json_decode($row['cald_x'], true), 'cmd' => (bool) $row['cs'], 'pending' => $pending, 'pendingFasce' => $fasce];
     }, $rows);
 }
 
@@ -2235,9 +2283,13 @@ function casa_caldaia_row($id) {
 
 // Comando della caldaia chiesto dal pannello: arriva alla scheda nella risposta al suo prossimo invio.
 function casa_caldaia_command($id, $campo, $valore, $now) {
-    casa_caldaia_row($id);
+    $row = casa_caldaia_row($id);
     if (!is_int($campo) || !isset(CASA_CALD_CMDS[$campo]) || !is_int($valore) || $valore < CASA_CALD_CMDS[$campo][0] || $valore > CASA_CALD_CMDS[$campo][1]) {
         throw new InvalidArgumentException('Comando non valido');
+    }
+    // Modo e acqua calda subito solo per la pompa di calore, pulizia solo per la biomassa.
+    if (isset(CASA_CALD_CMDS_TIPO[$campo]) && (json_decode($row['cald'], true)['ti'] ?? 0) !== CASA_CALD_CMDS_TIPO[$campo]) {
+        throw new InvalidArgumentException('Comando non valido per questo apparecchio');
     }
     casa_query('UPDATE casa_dispositivi SET cmd = ?, cmd_t = ?, veloce_t = ? WHERE device_id = ?', ["k$campo:$valore", $now, $now + CASA_FAST_SECONDS, $id]);
 }

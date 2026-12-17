@@ -385,3 +385,6 @@ button.icon.sel{background:var(--accent);color:#0b1410}
 .cd-gg button.on{background:#EF9F27;border-color:#EF9F27;color:#fff}
 .cd-ore-in{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.cd-ore-in label{display:flex;align-items:center;gap:4px}
 .cd-ore-in input[type=number],.cd-panel .irow input[type=number]{width:4.5em;min-width:0}
+.bm-ciclo,.pc-modi{flex-basis:100%;display:flex;flex-wrap:wrap;gap:.35em}.bm-f{font-size:.8em;padding:.25em .6em;border-radius:999px;background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.bm-f.on{background:var(--cl);border-color:var(--cl);color:#fff}.pc-modi button:disabled{opacity:.6;cursor:default}
+.pc-modi button{min-width:4.2em}

@@ -2122,11 +2122,23 @@ function cdProssima(fasce) {
   } });
   return best;
 }
+// Parole della scheda per tipo (cd.ti): 0 caldaia a gas, 1 biomassa, 2 pompa di calore aria-acqua.
+const CD_TIPI = [
+  { nome: 'caldaia', muta: 'caldaia muta', fi: 'fiamma accesa', attesa: 'fiamma in attesa', banda: 'fiamma', ac: 'Acqua calda' },
+  { nome: 'caldaia', muta: 'caldaia muta', fi: 'combustione', attesa: 'combustione in attesa', banda: 'combustione', ac: 'Puffer' },
+  { nome: 'pompa di calore', muta: 'pompa di calore muta', fi: 'compressore acceso', attesa: 'compressore in attesa', banda: 'compressore', ac: 'Acqua sanitaria' }];
+const cdTipo = c => CD_TIPI[c.ti] || CD_TIPI[0];
+// Biomassa (bm.fs) e pompa di calore (pc.md).
+const BM_FASI = ['spenta', 'accensione', 'stabilizzazione', 'in lavoro', 'modulazione', 'spegnimento', 'pulizia braciere', 'in attesa', 'blocco'];
+const PC_MODI = [[1, 'Caldo'], [2, 'Freddo'], [3, 'Solo acqua'], [4, 'Auto'], [0, 'Spenta']];
 function caldOttimista(x) {
   const c = { ...x.cd }, m = /^k(\d+):(\d+)$/.exec(x.pending || '');
+  c.bm = x.cx && x.cx.bm ? { ...x.cx.bm } : null;
+  c.pc = x.cx && x.cx.pc ? { ...x.cx.pc } : null;
   if (m) {
     const v = +m[2];
-    ({ 1: () => { c.ch = v; }, 2: () => { c.tg = v; c.mn = 1; }, 3: () => { c.mn = 0; }, 4: () => { c.to = v; }, 5: () => { c.ec = v; } }[m[1]] || (() => {}))();
+    ({ 1: () => { c.ch = v; }, 2: () => { c.tg = v; c.mn = 1; }, 3: () => { c.mn = 0; }, 4: () => { c.to = v; }, 5: () => { c.ec = v; },
+      6: () => { if (c.pc) c.pc.md = v; }, 8: () => { if (c.bm) c.bm.fs = 6; } }[m[1]] || (() => {}))();
   }
   if (x.pendingFasce !== null && x.pendingFasce !== undefined) { c.fz = x.pendingFasce; c.fa = null; }
   return c;
@@ -2173,9 +2185,13 @@ function caldStato(c, fasce) {
 }
 function caldCard(x, now) {
   const c = caldOttimista(x), vecchio = now - x.t > OFFLINE_AFTER, scheda = c.co === 1 || c.rp === 1;
-  const fasce = cdFasce(c.fz), colore = c.ch ? '#EF9F27' : '#888780';
-  const badge = vecchio ? 'non risponde' : !c.ok ? 'caldaia muta' : c.gu ? 'guasto' : c.fi ? (c.aa ? 'acqua calda' : 'fiamma accesa' + (c.po >= 0 ? ` ${c.po}%` : ''))
-    : c.ch ? 'scalda, fiamma in attesa' : scheda && !c.to ? 'termostato spento' : 'in attesa';
+  const w = cdTipo(c), bm = c.bm, pc = c.pc, freddo = pc && pc.md === 2;
+  const fasce = cdFasce(c.fz), colore = c.ch ? (freddo ? '#378ADD' : '#EF9F27') : '#888780';
+  const pot = c.po >= 0 ? ` ${c.po}%` : '';
+  const badge = vecchio ? 'non risponde' : !c.ok ? w.muta : c.gu ? 'guasto' : bm && bm.fs === 8 ? 'blocco' : pc && pc.sb ? 'sbrinamento'
+    : bm && bm.fs !== 3 && bm.fs !== 0 && bm.fs !== 7 ? BM_FASI[bm.fs] + (c.fi ? pot : '')
+    : c.fi ? (c.aa ? 'acqua calda' : (bm ? 'in lavoro' : freddo ? 'raffresca' : w.fi) + pot)
+    : c.ch && pc && pc.hz < 0 ? 'accesa' : c.ch ? `scalda, ${w.attesa}` : scheda && !c.to ? 'termostato spento' : 'in attesa';
   const righe = [c.st !== null ? `stanza ${fmt(c.st / 10, 1)}°` : 'nessuna sonda'];
   const sotto = [c.es !== null ? `fuori ${fmt(c.es / 10, 1)}°` : null, c.ma !== null ? `mandata ${fmt(c.ma / 10, 0)}°` : null].filter(Boolean).join(' · ');
   if (sotto) righe.push(sotto);
@@ -2184,7 +2200,8 @@ function caldCard(x, now) {
   dial.querySelector('.cl-set').setAttribute('data-cl', k);
   const tondo = (t, l, f, cls = '') => el('button', { type: 'button', class: 'cl-tondo ' + cls, 'aria-label': l, on: { click: f } }, t);
   const pillole = el('div', { class: 'cm-pills cd-pills' },
-    c.ac !== null ? el('span', { class: c.aa ? 'pi-on' : '' }, `Acqua calda ${fmt(c.ac / 10, 0)}°${c.aa ? ' · in uso' : ''}`) : null,
+    ...(bm ? bmPillole(bm) : []), ...(pc ? pcPillole(pc) : []),
+    c.ac !== null && !(bm && bm.pa !== null) ? el('span', { class: c.aa ? 'pi-on' : '' }, `${w.ac} ${fmt(c.ac / 10, 0)}°${c.aa ? ' · in uso' : ''}`) : null,
     c.ri !== null ? el('span', null, `Ritorno ${fmt(c.ri / 10, 0)}°`) : null,
     c.sn != null ? el('span', null, `Fuori sonda ${fmt(c.sn / 10, 1)}°`) : null,
     c.me != null ? el('span', null, `Fuori meteo ${fmt(c.me / 10, 1)}°`) : null,
@@ -2197,7 +2214,7 @@ function caldCard(x, now) {
       c.mn ? el('button', { type: 'button', class: 'ghost', on: { click: () => caldComando(x, 3, 1) } }, 'Torna al programma') : null,
       el('button', { type: 'button', class: 'ghost', on: { click: () => { caldEdit = { x, righe: cdOrdina(fasce), ec: c.ec }; render(); } } }, 'Modifica')));
   const termo = el('div', { class: 'cl-deum' },
-    el('span', null, el('b', null, 'Termostato '), el('span', { class: 'muted' }, c.to ? 'acceso' : 'spento: la caldaia non scalda i termosifoni')),
+    el('span', null, el('b', null, 'Termostato '), el('span', { class: 'muted' }, c.to ? 'acceso' : `spento: la ${w.nome} non scalda i termosifoni`)),
     el('span', { class: 'cl-deum-c' }, (() => {
       const b = tondo('⏻', 'Termostato acceso o spento', () => {
         if (c.to && !confirm('Spengo il termostato? I termosifoni restano spenti finché non lo riaccendi (l\'acqua calda funziona).')) return;
@@ -2205,22 +2222,67 @@ function caldCard(x, now) {
       }, 'cl-picc cl-power');
       b.style.setProperty('--cl', '#EF9F27'); if (!c.to) b.classList.add('off'); return b;
     })()));
+  // Biomassa e pompa di calore (ti 1-2) senza termostato della scheda: niente quadrante senza temperatura voluta (tg 0),
+  // niente programma senza fasce (fz "" e fa -2), niente − ⏻ + e note del bridge se la scheda non accetta comandi.
+  const nuovo = c.ti > 0, senzaProg = nuovo && c.fz === '' && c.fa === -2, senzaTasti = nuovo && !x.cmd;
   const box = climCarta(x.id, 'box cl-box cd-box fold' + (c.ch ? '' : ' cl-spento'), true,
     [el('h2', null, x.name), el('span', { class: 'cl-badge' }, badge)], ...[
-    dial,
-    el('div', { class: 'cl-tasti' }, tondo('−', 'Meno', () => pm(-1)),
+    nuovo && !c.tg ? null : dial,
+    senzaTasti ? null : el('div', { class: 'cl-tasti' }, tondo('−', 'Meno', () => pm(-1)),
       tondo('⏻', c.ch ? 'Spegni i termosifoni' : 'Accendi i termosifoni', () => caldComando(x, 1, c.ch ? 0 : 1), 'cl-power'), tondo('+', 'Più', () => pm(1))),
     pillole,
-    scheda ? null : el('p', { class: 'muted cl-nota' }, 'Comanda il bridge: decide il suo termostato (qui sotto). Programma e − + della scheda valgono quando comanda la scheda o se il bridge non risponde.'),
+    scheda || senzaTasti ? null : el('p', { class: 'muted cl-nota' }, 'Comanda il bridge: decide il suo termostato (qui sotto). Programma e − + della scheda valgono quando comanda la scheda o se il bridge non risponde.'),
     c.rp ? el('p', { class: 'muted cl-nota' }, 'Il bridge non risponde da 15 minuti: decide la scheda.') : null,
-    caldBarre(fasce, '#EF9F27'),
-    prog,
+    bm ? bmFase(x, bm) : null,
+    pc ? pcModo(x, pc) : null,
+    senzaProg ? null : caldBarre(fasce, '#EF9F27'),
+    senzaProg ? null : prog,
     scheda ? termo : null,
     caldStoricoBox(x),
-    el('p', { class: 'muted cl-nota' }, vecchio ? `Ultimo invio ${Math.round((now - x.t) / 60)} min fa.` : (x.pending || x.pendingFasce != null ? 'Comando in arrivo alla caldaia…' : `Aggiornato ${now - x.t} s fa.`),
-      x.cmd ? '' : ' Comandi dal sito spenti: attivali nella pagina della scheda, in Invio al sito Consumi.')].filter(Boolean));
+    el('p', { class: 'muted cl-nota' }, vecchio ? `Ultimo invio ${Math.round((now - x.t) / 60)} min fa.` : (x.pending || x.pendingFasce != null ? `Comando in arrivo alla ${w.nome}…` : `Aggiornato ${now - x.t} s fa.`),
+      x.cmd || senzaTasti ? '' : ' Comandi dal sito spenti: attivali nella pagina della scheda, in Invio al sito Consumi.')].filter(Boolean));
   box.style.setProperty('--cl', colore);
   return box;
+}
+// Biomassa: puffer, fumi, combustibile (% o solo pieno/basso), ventilatore e pulizia; avvisi per blocco, combustibile basso e pulizia scaduta.
+function bmPillole(b) {
+  const gr = v => `${fmt(v / 10, 0)}°`;
+  return [
+    b.pa !== null ? el('span', null, `Puffer ${gr(b.pa)}${b.pb !== null ? ' / ' + gr(b.pb) : ''}`) : null,
+    b.fu !== null ? el('span', null, `Fumi ${gr(b.fu)}`) : null,
+    b.pl >= 0 ? el('span', { class: b.pl < 15 ? 'pi-warn' : '' }, `Combustibile ${b.pl}%`)
+      : b.lb != null ? el('span', { class: b.lb ? 'pi-warn' : '' }, b.lb ? 'Combustibile basso' : 'Combustibile pieno') : null,
+    b.vf >= 0 ? el('span', null, `Ventilatore ${b.vf}%`) : null,
+    b.pu >= 0 ? el('span', { class: b.pu === 0 ? 'pi-warn' : '' }, b.pu === 0 ? 'Pulizia da fare' : `Pulizia fra ${b.pu} h`) : null,
+    b.fs === 8 ? el('span', { class: 'pi-warn' }, 'Caldaia in blocco') : null];
+}
+// Riga della fase con le fasi del ciclo e il pulsante della pulizia del braciere (comando cld 8).
+function bmFase(x, b) {
+  const ciclo = [1, 2, 3, 4, 5, 6].map(f => el('span', { class: 'bm-f' + (f === b.fs ? ' on' : '') }, BM_FASI[f]));
+  return el('div', { class: 'cl-deum' },
+    el('span', null, el('b', null, 'Fase '), el('span', { class: 'muted' }, BM_FASI[b.fs] + (b.hl != null ? ` · ${b.hl} ore di lavoro` : ''))),
+    el('span', { class: 'cl-deum-c' }, x.cmd ? el('button', { type: 'button', class: 'ghost', on: { click: () => {
+      if (confirm('Avvio la pulizia del braciere adesso?')) caldComando(x, 8, 1);
+    } } }, 'Pulizia braciere') : null),
+    el('div', { class: 'bm-ciclo' }, ...ciclo));
+}
+// Pompa di calore aria-acqua: COP, aria, compressore, resa, resistenza e sbrinamento.
+function pcPillole(p) {
+  return [
+    p.cp >= 0 ? el('span', null, `COP ${fmt(p.cp / 10, 1)}`) : null,
+    p.ae !== null ? el('span', null, `Aria ${fmt(p.ae / 10, 1)}°`) : null,
+    p.hz >= 0 ? el('span', null, `${p.hz} Hz`) : null,
+    p.wt >= 0 ? el('span', null, `Resa ${fmt(p.wt / 1000, 1)} kW`) : null,
+    p.rs ? el('span', { class: 'pi-on' }, 'Resistenza accesa') : null,
+    p.sb ? el('span', { class: 'pi-warn' }, 'Sbrinamento') : null];
+}
+// Modo (comando cld 6) e acqua calda subito (cld 7).
+function pcModo(x, p) {
+  return el('div', { class: 'cl-deum' },
+    el('span', null, el('b', null, 'Modo')),
+    el('span', { class: 'cl-deum-c' }, x.cmd ? el('button', { type: 'button', class: 'ghost', on: { click: () => caldComando(x, 7, 1) } }, 'Acqua calda subito') : null),
+    el('div', { class: 'cl-seg pc-modi' }, ...PC_MODI.map(([v, t]) => el('button', { type: 'button', class: v === p.md ? 'on' : '', ...(x.cmd ? {} : { disabled: '' }),
+      on: { click: () => { if (v !== p.md) caldComando(x, 6, v); } } }, t))));
 }
 // Guasto OpenTherm (ID 5): segnalazioni standard (bit 0-5) e codice del display della caldaia.
 const CD_GUASTI = ['serve assistenza', 'va sbloccata con il tasto reset', 'pressione dell\'acqua bassa', 'fiamma o gas', 'pressione dell\'aria', 'acqua troppo calda'];
@@ -2232,6 +2294,7 @@ function cdGuasto(gf, gk) {
 const cdStorico = {};
 const CD_SPANS = [['48h', '48 ore'], ['7d', '7 giorni'], ['30d', '30 giorni'], ['1y', '1 anno']];
 function caldStoricoBox(x) {
+  const w = cdTipo(x.cd), cx = x.cx || {};
   const s = cdStorico[x.id] || (cdStorico[x.id] = { range: '48h' }), key = x.id + ':storico';
   const leggi = () => {
     if (s.loading || (s.data && s.data.span === s.range && Date.now() - s.t < 300000) || (s.err && Date.now() - s.t < 60000)) return;
@@ -2248,7 +2311,11 @@ function caldStoricoBox(x) {
   if (!d) dentro.push(el('p', { class: 'muted' }, s.err ? 'Errore: ' + s.err : 'Leggo…'));
   else {
     dentro.push(cdGrafico(d, [[1, '#1D9E75', 'stanza'], [2, '#888780', 'voluta', 1], [3, '#378ADD', 'esterna usata'], [4, '#64d2ff', 'sonda', 1], [5, '#bf5af2', 'meteo', 1]], null, 'Casa'),
-      cdGrafico(d, [[6, '#EF9F27', 'mandata']], [[7, '#1D9E7533', 'termosifoni accesi'], [8, '#EF9F2766', 'fiamma']], 'Caldaia'));
+      cdGrafico(d, [[6, '#EF9F27', 'mandata'], ...(cx.bm ? [[9, '#E24B4A', 'fumi'], [10, '#bf5af2', 'puffer alto']] : []),
+        ...(cx.pc ? [[9, '#378ADD', 'aria esterna', 1]] : [])],
+        [[7, '#1D9E7533', 'termosifoni accesi'], [8, '#EF9F2766', w.banda], ...(cx.pc ? [[11, '#64d2ff66', 'sbrinamento']] : [])],
+        w.nome[0].toUpperCase() + w.nome.slice(1)));
+    if (cx.pc) dentro.push(cdGrafico(d, [[10, '#1D9E75', 'COP']], null, 'Rendimento (COP)', ''));
     const g = d.guasti;
     dentro.push(el('h3', null, 'Guasti'), g.length ? el('div', { class: 'cd-guasti' }, ...g.map(([a, b, gf, gk]) => el('div', { class: 'cd-guasto' + (b ? '' : ' aperto') },
       el('span', null, cdGuasto(gf, gk)),
@@ -2261,7 +2328,7 @@ function caldStoricoBox(x) {
 const cdQuando = t => new Date(t * 1000).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const cdDurata = s => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : m < 2880 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 1440)} giorni`; };
 // Grafico SVG: righe (indice nel punto, colore, nome, tratteggio) e bande in % del passo (termosifoni, fiamma).
-function cdGrafico(d, righe, bande, titolo) {
+function cdGrafico(d, righe, bande, titolo, unita = '°') {
   const W = 600, H = 190, L = 34, R = 6, T = 8, B = 20, p = d.punti;
   const box = el('div', { class: 'cd-graf' }, el('div', { class: 'muted' }, titolo));
   if (!p.length) { box.append(el('p', { class: 'muted' }, 'Ancora nessun punto: il sito ne salva uno ogni 5 minuti.')); return box; }
@@ -2277,7 +2344,7 @@ function cdGrafico(d, righe, bande, titolo) {
   const passo = Math.max(1, Math.round((hi - lo) / 5));
   for (let v = Math.ceil(lo); v <= hi; v += passo) {
     svg.append(svgEl('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: 'cd-gr' }));
-    const tx = svgEl('text', { x: L - 4, y: Y(v) + 4, 'text-anchor': 'end', class: 'cd-ax' }); tx.textContent = v + '°'; svg.append(tx);
+    const tx = svgEl('text', { x: L - 4, y: Y(v) + 4, 'text-anchor': 'end', class: 'cd-ax' }); tx.textContent = v + unita; svg.append(tx);
   }
   const tic = { '48h': 21600, '7d': 86400, '30d': 5 * 86400, '1y': 30 * 86400 }[d.span];
   for (let t = Math.ceil(t0 / tic) * tic; t < t1; t += tic) {
